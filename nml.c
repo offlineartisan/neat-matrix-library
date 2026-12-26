@@ -20,6 +20,9 @@ limitations under the License.
 #include <math.h>
 #include <stdarg.h>
 #include <string.h>
+#if defined(__AVX2__)
+#include <immintrin.h>
+#endif
 
 #include "nml.h"
 
@@ -672,13 +675,39 @@ nml_mat *nml_mat_dot(nml_mat *m1, nml_mat *m2) {
     NML_ERROR(CANNOT_MULITPLY);
     return NULL;
   }
-  int i, j, k;
-  nml_mat *r = nml_mat_new(m1->num_rows, m2->num_cols);
-  for(i = 0; i < r->num_rows; i++) {
-    for(j = 0; j < r->num_cols; j++) {
-      for(k = 0; k < m1->num_cols; k++) {
-        r->data[i][j] += m1->data[i][k] * m2->data[k][j];
+  unsigned int i, j, k;
+  unsigned int r_rows = m1->num_rows;
+  unsigned int r_cols = m2->num_cols;
+  unsigned int inner = m1->num_cols;
+  nml_mat *r = nml_mat_new(r_rows, r_cols);
+  for(i = 0; i < r_rows; i++) {
+    double *r_row = r->data[i];
+    const double *m1_row = m1->data[i];
+    for(k = 0; k < inner; k++) {
+      double aik = m1_row[k];
+      const double *m2_row = m2->data[k];
+#if defined(__AVX2__)
+      __m256d va = _mm256_set1_pd(aik);
+      for(j = 0; j + 4 <= r_cols; j += 4) {
+        __m256d vc = _mm256_loadu_pd(r_row + j);
+        __m256d vb = _mm256_loadu_pd(m2_row + j);
+        __m256d vp = _mm256_mul_pd(va, vb);
+        _mm256_storeu_pd(r_row + j, _mm256_add_pd(vc, vp));
       }
+      for(; j < r_cols; j++) {
+        r_row[j] += aik * m2_row[j];
+      }
+#else
+      for(j = 0; j + 4 <= r_cols; j += 4) {
+        r_row[j]     += aik * m2_row[j];
+        r_row[j + 1] += aik * m2_row[j + 1];
+        r_row[j + 2] += aik * m2_row[j + 2];
+        r_row[j + 3] += aik * m2_row[j + 3];
+      }
+      for(; j < r_cols; j++) {
+        r_row[j] += aik * m2_row[j];
+      }
+#endif
     }
   }
   return r;
@@ -1094,15 +1123,37 @@ double nml_mat_col_l2norm(nml_mat *m, unsigned int col) {
 // Calculates the l2norm for each column
 // Keeps results into 1 row matrix
 nml_mat *nml_mat_l2norm(nml_mat *m) {
-  int i, j;
-  nml_mat *r = nml_mat_new(1, m->num_cols);
-  double square_sum;
-  for(j = 0; j < m->num_cols; j++) {
-    square_sum = 0.0;
-    for(i = 0; i < m->num_rows; i++) {
-      square_sum+=m->data[i][j]*m->data[i][j];
+  unsigned int i, j;
+  unsigned int nrows = m->num_rows;
+  unsigned int ncols = m->num_cols;
+  nml_mat *r = nml_mat_new(1, ncols);
+  double *sums = r->data[0];
+  for(i = 0; i < nrows; i++) {
+    const double *row = m->data[i];
+#if defined(__AVX2__)
+    for(j = 0; j + 4 <= ncols; j += 4) {
+      __m256d vs = _mm256_loadu_pd(sums + j);
+      __m256d vx = _mm256_loadu_pd(row + j);
+      __m256d vp = _mm256_mul_pd(vx, vx);
+      _mm256_storeu_pd(sums + j, _mm256_add_pd(vs, vp));
     }
-    r->data[0][j] = sqrt(square_sum);
+    for(; j < ncols; j++) {
+      sums[j] += row[j] * row[j];
+    }
+#else
+    for(j = 0; j + 4 <= ncols; j += 4) {
+      sums[j]     += row[j]     * row[j];
+      sums[j + 1] += row[j + 1] * row[j + 1];
+      sums[j + 2] += row[j + 2] * row[j + 2];
+      sums[j + 3] += row[j + 3] * row[j + 3];
+    }
+    for(; j < ncols; j++) {
+      sums[j] += row[j] * row[j];
+    }
+#endif
+  }
+  for(j = 0; j < ncols; j++) {
+    sums[j] = sqrt(sums[j]);
   }
   return r;
 }
