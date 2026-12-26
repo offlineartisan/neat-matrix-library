@@ -688,7 +688,7 @@ nml_mat *nml_mat_dot(nml_mat *m1, nml_mat *m2) {
       const double *m2_row = m2->data[k];
 #if defined(__AVX2__)
       __m256d va = _mm256_set1_pd(aik);
-      for(j = 0; j + 4 <= r_cols; j += 4) {
+      for(j = 0; j < (r_cols & ~3U); j += 4) {
         __m256d vc = _mm256_loadu_pd(r_row + j);
         __m256d vb = _mm256_loadu_pd(m2_row + j);
         __m256d vp = _mm256_mul_pd(va, vb);
@@ -698,7 +698,7 @@ nml_mat *nml_mat_dot(nml_mat *m1, nml_mat *m2) {
         r_row[j] += aik * m2_row[j];
       }
 #else
-      for(j = 0; j + 4 <= r_cols; j += 4) {
+      for(j = 0; j < (r_cols & ~3U); j += 4) {
         r_row[j]     += aik * m2_row[j];
         r_row[j + 1] += aik * m2_row[j + 1];
         r_row[j + 2] += aik * m2_row[j + 2];
@@ -1131,7 +1131,7 @@ nml_mat *nml_mat_l2norm(nml_mat *m) {
   for(i = 0; i < nrows; i++) {
     const double *row = m->data[i];
 #if defined(__AVX2__)
-    for(j = 0; j + 4 <= ncols; j += 4) {
+    for(j = 0; j < (ncols & ~3U); j += 4) {
       __m256d vs = _mm256_loadu_pd(sums + j);
       __m256d vx = _mm256_loadu_pd(row + j);
       __m256d vp = _mm256_mul_pd(vx, vx);
@@ -1141,7 +1141,7 @@ nml_mat *nml_mat_l2norm(nml_mat *m) {
       sums[j] += row[j] * row[j];
     }
 #else
-    for(j = 0; j + 4 <= ncols; j += 4) {
+    for(j = 0; j < (ncols & ~3U); j += 4) {
       sums[j]     += row[j]     * row[j];
       sums[j + 1] += row[j + 1] * row[j + 1];
       sums[j + 2] += row[j + 2] * row[j + 2];
